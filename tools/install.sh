@@ -29,15 +29,20 @@
 #   RUNZSH                 - 'no' means the installer will not run zsh after the install (default: yes)
 #   KEEP_ZSHRC             - 'yes' means the installer will not replace an existing .zshrc (default: no)
 #   OVERWRITE_CONFIRMATION - 'no' means the installer will not ask for confirmation to overwrite the existing .zshrc (default: yes)
+#   ZSH_THEME              - name of the theme to set in .zshrc (default: robbyrussell, from template)
+#   ZSH_PLUGINS            - space- or comma-separated list of plugins to enable (default: git, from template)
 #
 # You can also pass some arguments to the install script to set some these options:
 #   --skip-chsh: has the same behavior as setting CHSH to 'no'
 #   --unattended: sets both CHSH and RUNZSH to 'no'
 #   --keep-zshrc: sets KEEP_ZSHRC to 'yes'
+#   --theme=<name>: sets the ZSH_THEME in .zshrc
+#   --plugins="<list>": sets the plugins list in .zshrc (space, comma, or newline separated)
 # For example:
 #   sh install.sh --unattended
+#   sh install.sh --theme=agnoster --plugins="git zsh-autosuggestions zsh-syntax-highlighting"
 # or:
-#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
+#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended --theme=agnoster
 #
 set -e
 
@@ -79,6 +84,10 @@ CHSH=${CHSH:-yes}
 RUNZSH=${RUNZSH:-yes}
 KEEP_ZSHRC=${KEEP_ZSHRC:-no}
 OVERWRITE_CONFIRMATION=${OVERWRITE_CONFIRMATION:-yes}
+
+# Theme and plugins presets (empty means keep template defaults)
+ZSH_THEME="${ZSH_THEME:-}"
+ZSH_PLUGINS="${ZSH_PLUGINS:-}"
 
 
 command_exists() {
@@ -329,6 +338,81 @@ setup_ohmyzsh() {
   echo
 }
 
+parse_plugins() {
+  # Normalize a plugin list: accepts spaces, commas, tabs, newlines as delimiters.
+  # Trims whitespace, removes duplicates (preserving first occurrence order).
+  # Always outputs a single space-separated line.
+  # Usage: parse_plugins "git, zsh-autosuggestions  zsh-syntax-highlighting"
+  #   → "git zsh-autosuggestions zsh-syntax-highlighting"
+  input="$1"
+
+  # Replace commas, tabs, and newlines with spaces
+  normalized=$(printf '%s' "$input" | tr ',\t\n' '   ')
+
+  # Remove leading/trailing whitespace, collapse multiple spaces
+  normalized=$(printf '%s' "$normalized" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/[[:space:]][[:space:]]*/ /g')
+
+  # Remove empty input early
+  if [ -z "$normalized" ]; then
+    return
+  fi
+
+  # Deduplicate while preserving order
+  seen=" "
+  result=""
+  oldIFS="$IFS"
+  IFS=" "
+  set -- $normalized
+  IFS="$oldIFS"
+  for p; do
+    # Skip empty tokens (from consecutive spaces after collapse)
+    [ -z "$p" ] && continue
+    case "$seen" in
+      *" $p "*) ;;  # already seen, skip
+      *)
+        seen="$seen$p "
+        result="$result $p"
+        ;;
+    esac
+  done
+
+  # Trim leading space from result
+  printf '%s' "$result" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+apply_zshrc_settings() {
+  # Apply theme and plugins overrides to the freshly-generated $zdot/.zshrc.
+  # Called after the template has been copied. Does nothing if both
+  # ZSH_THEME and ZSH_PLUGINS are empty.
+  zshrc_file="$zdot/.zshrc"
+  zshrc_tmp="$zdot/.zshrc-omztemp"
+
+  # Apply theme
+  if [ -n "$ZSH_THEME" ]; then
+    sed "s/^ZSH_THEME=.*/ZSH_THEME=\"${ZSH_THEME}\"/" "$zshrc_file" > "$zshrc_tmp"
+    mv -f "$zshrc_tmp" "$zshrc_file"
+    applied_theme="$ZSH_THEME"
+  else
+    # Read the theme that the template shipped with
+    applied_theme=$(sed -n 's/^ZSH_THEME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$zshrc_file")
+  fi
+
+  # Apply plugins
+  if [ -n "$ZSH_PLUGINS" ]; then
+    plugins_line=$(parse_plugins "$ZSH_PLUGINS")
+    if [ -n "$plugins_line" ]; then
+      # Replace the plugins=(...) line (handles single-line format from template)
+      sed "s/^plugins=(.*)$/plugins=(${plugins_line})/" "$zshrc_file" > "$zshrc_tmp"
+      mv -f "$zshrc_tmp" "$zshrc_file"
+      applied_plugins="$plugins_line"
+    else
+      applied_plugins=$(sed -n 's/^plugins=(\(.*\))$/\1/p' "$zshrc_file")
+    fi
+  else
+    applied_plugins=$(sed -n 's/^plugins=(\(.*\))$/\1/p' "$zshrc_file")
+  fi
+}
+
 setup_zshrc() {
   # Keep most recent old .zshrc at .zshrc.pre-oh-my-zsh, and older ones
   # with datestamp of installation that moved them aside, so we never actually
@@ -341,6 +425,9 @@ setup_zshrc() {
     # Skip this if the user doesn't want to replace an existing .zshrc
     if [ "$KEEP_ZSHRC" = yes ]; then
       echo "${FMT_YELLOW}Found ${zdot}/.zshrc.${FMT_RESET} ${FMT_GREEN}Keeping...${FMT_RESET}"
+      if [ -n "$ZSH_THEME" ] || [ -n "$ZSH_PLUGINS" ]; then
+        echo "${FMT_YELLOW}Note: --theme and --plugins are ignored when --keep-zshrc is set.${FMT_RESET}"
+      fi
       return
     fi
     
@@ -390,6 +477,13 @@ setup_zshrc() {
   sed "s|^export ZSH=.*$|export ZSH=\"${omz}\"|" "$ZSH/templates/zshrc.zsh-template" > "$zdot/.zshrc-omztemp"
   mv -f "$zdot/.zshrc-omztemp" "$zdot/.zshrc"
 
+  # Apply theme and plugins presets (if any)
+  apply_zshrc_settings
+
+  # Print configuration summary
+  echo "${FMT_GREEN}Oh My Zsh configuration:${FMT_RESET}"
+  echo "  ${FMT_BOLD}Theme:${FMT_RESET}   ${applied_theme:-robbyrussell}"
+  echo "  ${FMT_BOLD}Plugins:${FMT_RESET} ${applied_plugins:-git}"
   echo
 }
 
@@ -524,6 +618,10 @@ main() {
       --unattended) RUNZSH=no; CHSH=no; OVERWRITE_CONFIRMATION=no ;;
       --skip-chsh) CHSH=no ;;
       --keep-zshrc) KEEP_ZSHRC=yes ;;
+      --theme=*) ZSH_THEME="${1#--theme=}" ;;
+      --theme) shift; ZSH_THEME="${1:-}" ;;
+      --plugins=*) ZSH_PLUGINS="${1#--plugins=}" ;;
+      --plugins) shift; ZSH_PLUGINS="${1:-}" ;;
     esac
     shift
   done

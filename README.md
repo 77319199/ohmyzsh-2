@@ -42,6 +42,7 @@ Twitter), and join us on [Discord](https://discord.gg/ohmyzsh).
   - [Advanced Installation](#advanced-installation)
     - [Custom Directory](#custom-directory)
     - [Unattended Install](#unattended-install)
+    - [Presetting Theme And Plugins](#presetting-theme-and-plugins)
     - [Installing From A Forked Repository](#installing-from-a-forked-repository)
     - [Manual Installation](#manual-installation)
   - [Installation Problems](#installation-problems)
@@ -271,6 +272,52 @@ sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/too
 
 If you're in China, India, or another country that blocks `raw.githubusercontent.com`, you may have to
 substitute the URL for `https://install.ohmyz.sh` for it to install.
+
+#### Presetting Theme And Plugins
+
+You can preset the theme and plugins during installation so you don't have to edit `.zshrc` afterwards.
+
+**Via command-line arguments:**
+
+```sh
+sh install.sh --theme=agnoster --plugins="git zsh-autosuggestions zsh-syntax-highlighting"
+```
+
+**Via environment variables:**
+
+```sh
+ZSH_THEME=agnoster ZSH_PLUGINS="git zsh-autosuggestions zsh-syntax-highlighting" sh install.sh
+```
+
+**Via curl/wget one-liner** (pass arguments after `""`):
+
+```sh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --theme=agnoster --plugins="git zsh-autosuggestions"
+```
+
+The plugin list accepts spaces, commas, tabs, or newlines as delimiters. Duplicate entries are automatically
+removed. For example, all of these produce the same result:
+
+```sh
+--plugins="git zsh-autosuggestions zsh-syntax-highlighting"
+--plugins="git,zsh-autosuggestions,zsh-syntax-highlighting"
+--plugins="git  zsh-autosuggestions  git  zsh-syntax-highlighting"  # duplicates removed
+```
+
+If neither `--theme` nor `--plugins` is specified, the template defaults are used (`robbyrussell` theme and
+`git` plugin).
+
+> [!NOTE]
+> When `--keep-zshrc` is used, the existing `.zshrc` is left untouched and any `--theme` / `--plugins`
+> arguments are **ignored**. A warning is printed to let you know.
+
+After installation, the script prints a summary of the applied configuration:
+
+```
+Oh My Zsh configuration:
+  Theme:   agnoster
+  Plugins: git zsh-autosuggestions zsh-syntax-highlighting
+```
 
 #### Installing From A Forked Repository
 
